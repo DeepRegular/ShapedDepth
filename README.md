@@ -58,7 +58,7 @@ ShapedDeband(16, radius=64)    # 後段の処理に 16bit で渡す
 
 プレーナー形式（Y、YUV、YUVA、RGB、RGBA）の 8〜16bit。32bit float は 16bit に直してから処理します。YUY2 や RGB24/32/48/64 は先にプレーナーへ変換してください。マルチスレッドは `MT_NICE_FILTER` です。
 
-AVX2 があれば自動で使います。無い CPU では遅くなりますが、出力は同じです。
+CPU に合わせて SSE4.1・AVX・AVX2 の処理を自動で選びます。どれを使っても出力は同じです。
 
 ## もとにした資料
 
@@ -114,7 +114,7 @@ ShapedDeband(clip, ...(same as ShapedDepth), int radius=32, float thr=1.0, float
 
 Faint detail only one level high, and weak grain of one level, cannot be told from banding and are smoothed with it.
 
-Input is planar Y, YUV(A) or RGB(A) at 8 to 16 bits; 32-bit float is converted to 16 bits first. The filters are `MT_NICE_FILTER` and use AVX2 when available, with the same output without it.
+Input is planar Y, YUV(A) or RGB(A) at 8 to 16 bits; 32-bit float is converted to 16 bits first. The filters are `MT_NICE_FILTER` and pick SSE4.1, AVX or AVX2 code to suit the CPU. The output is the same with all of them.
 
 Tested with AviSynth+ 3.7.6 under Wine, not yet on a real Windows machine.
 

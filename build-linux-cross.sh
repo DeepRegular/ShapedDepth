@@ -18,9 +18,11 @@ mkdir -p "bin/$ARCH"
 CL=(clang --driver-mode=cl --target=$TARGET /nologo /std:c++17 /O2 /MT /EHsc /W4 /DNDEBUG "${FLAGS[@]}"
   /Iinclude/avisynth /imsvc "$XWIN/crt/include" /imsvc "$XWIN/sdk/include/ucrt"
   /imsvc "$XWIN/sdk/include/um" /imsvc "$XWIN/sdk/include/shared")
-# AVX2 without FMA: fused operations would change the output.
-"${CL[@]}" /clang:-mavx2 /clang:-ffp-contract=off /c src/kernel_avx2.cpp /Fokernel_avx2.obj
-"${CL[@]}" /clang:-ffp-contract=off -fuse-ld=lld src/plugin.cpp src/kernel.cpp kernel_avx2.obj /LD "/Febin/$ARCH/ShapedDepth.dll" \
+# One kernel for each instruction set. No FMA: fused operations would change the output.
+for v in sse41:sse4.1 avx:avx avx2:avx2; do
+  "${CL[@]}" "/clang:-m${v#*:}" /clang:-ffp-contract=off /c "src/kernel_${v%:*}.cpp" "/Fokernel_${v%:*}.obj"
+done
+"${CL[@]}" /clang:-ffp-contract=off -fuse-ld=lld src/plugin.cpp src/kernel.cpp kernel_{sse41,avx,avx2}.obj /LD "/Febin/$ARCH/ShapedDepth.dll" \
   /link "/libpath:$XWIN/crt/lib/$LIB" "/libpath:$XWIN/sdk/lib/ucrt/$LIB" \
   "/libpath:$XWIN/sdk/lib/um/$LIB" /noimplib
-rm -f ./*.obj
+[ -n "${KEEP_OBJ:-}" ] || rm -f ./*.obj

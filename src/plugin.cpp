@@ -10,14 +10,15 @@ const AVS_Linkage* AVS_linkage = nullptr;
 
 class ShapedFilter : public GenericVideoFilter {
   ShapeParams sp; ExtendParams ep;
-  bool extend, chroma, temporal, props, show, avx2;
+  bool extend, chroma, temporal, props, show;
+  const SimdKernel* simd;   // null: plain code
   int band, full, seed, bits_in;
 
 public:
   ShapedFilter(PClip c, const ShapeParams& s, const ExtendParams& e, bool ext, int band_, bool chroma_, bool temporal_,
-       int seed_, int full_, bool show_, bool props_, bool avx2_)
+       int seed_, int full_, bool show_, bool props_, const SimdKernel* simd_)
       : GenericVideoFilter(c), sp(s), ep(e), extend(ext), chroma(chroma_), temporal(temporal_), props(props_),
-        show(show_), avx2(avx2_), band(band_), full(full_), seed(seed_), bits_in(vi.BitsPerComponent()) {
+        show(show_), simd(simd_), band(band_), full(full_), seed(seed_), bits_in(vi.BitsPerComponent()) {
     static const int code[] = {VideoInfo::CS_Sample_Bits_8, VideoInfo::CS_Sample_Bits_10, VideoInfo::CS_Sample_Bits_12,
                                VideoInfo::CS_Sample_Bits_14, VideoInfo::CS_Sample_Bits_16};
     vi.pixel_type = (vi.pixel_type & ~VideoInfo::CS_Sample_Bits_Mask) | code[(sp.bits - 8) / 2];
@@ -67,9 +68,9 @@ public:
       if (ex) {
         ExtendParams e = ep;
         if (uv) e.radius = std::max(1, e.radius >> std::max(vi.GetPlaneWidthSubsampling(pl), vi.GetPlaneHeightSubsampling(pl)));
-        if (avx2) {
+        if (simd) {
           if (show) mask.resize(img.size());
-          extend_plane_avx2(img.data(), w, h, e, band, fr ? (band == bits_in ? 0 : -1) : bits_in - band, show ? mask.data() : nullptr, room(extend_work_avx2(w, h, e.radius)));
+          simd->extend_plane(img.data(), w, h, e, band, fr ? (band == bits_in ? 0 : -1) : bits_in - band, show ? mask.data() : nullptr, room(simd->extend_work(w, h, e.radius)));
         } else extend_plane(img, w, h, e, show ? &mask : nullptr);
         if (show) {
           const float pk = float((1 << sp.bits) - 1);
@@ -83,12 +84,17 @@ public:
       ShapeParams s = sp;
       if (!work || (ex && show)) s.filter = 0;
       s.seed = uint32_t(seed) * 0x27D4EB2Fu + uint32_t(i) * 0x165667B1u + (temporal ? uint32_t(n) * 0xC2B2AE3Du : 0u);
-      if (avx2) shape_plane_avx2(img.data(), w, h, dst->GetWritePtr(pl), dst->GetPitch(pl), s, room(shape_work_avx2(w)));
+      if (simd) simd->shape_plane(img.data(), w, h, dst->GetWritePtr(pl), dst->GetPitch(pl), s, room(simd->shape_work(w)));
       else shape_plane(img.data(), w, h, dst->GetWritePtr(pl), dst->GetPitch(pl), s);
     }
     return dst;
   }
 };
+
+static const SimdKernel* pick(IScriptEnvironment* env) {
+  const int cpu = env->GetCPUFlags();
+  return cpu & CPUF_AVX2 ? &kernel_avx2 : cpu & CPUF_AVX ? &kernel_avx : cpu & CPUF_SSE4_1 ? &kernel_sse41 : nullptr;
+}
 
 static AVSValue __cdecl create(AVSValue a, void* user, IScriptEnvironment* env) {
   const bool ext = user != nullptr;
@@ -122,7 +128,7 @@ static AVSValue __cdecl create(AVSValue a, void* user, IScriptEnvironment* env) 
   }
   bool props = true;
   try { env->CheckVersion(8); } catch (const AvisynthError&) { props = false; }
-  return new ShapedFilter(c, s, e, ext, band, chroma, temporal, seed, full, show, props, (env->GetCPUFlags() & CPUF_AVX2) != 0);
+  return new ShapedFilter(c, s, e, ext, band, chroma, temporal, seed, full, show, props, pick(env));
 }
 
 extern "C" __declspec(dllexport) const char* __stdcall AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const l) {

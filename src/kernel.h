@@ -29,10 +29,13 @@ struct ExtendParams {
 // mask, if given, receives per pixel: 0 untouched .. 1 fully smoothed.
 void extend_plane(std::vector<float>& img, int w, int h, const ExtendParams& p, std::vector<float>* mask);
 
-// AVX2 versions with the same output, bit for bit. work: a buffer of the size given
-// by the *_work_avx2 functions. Values are below 2^value_bits; frac: all of them are
-// multiples of 2^-frac, or -1 if that is not known.
-size_t shape_work_avx2(int w);
-size_t extend_work_avx2(int w, int h, int radius);
-void shape_plane_avx2(const float* src, int w, int h, void* dst, ptrdiff_t pitch, const ShapeParams& p, void* work);
-void extend_plane_avx2(float* img, int w, int h, const ExtendParams& p, int value_bits, int frac, float* mask, void* work);
+// Vector versions with the same output, bit for bit. work: a buffer of the size given by
+// the *_work functions. Values are below 2^value_bits; frac: all of them are multiples of
+// 2^-frac, or -1 if that is not known.
+struct SimdKernel {
+  size_t (*shape_work)(int w);
+  size_t (*extend_work)(int w, int h, int radius);
+  void (*shape_plane)(const float* src, int w, int h, void* dst, ptrdiff_t pitch, const ShapeParams& p, void* work);
+  void (*extend_plane)(float* img, int w, int h, const ExtendParams& p, int value_bits, int frac, float* mask, void* work);
+};
+extern const SimdKernel kernel_sse41, kernel_avx, kernel_avx2;
